@@ -27,7 +27,7 @@ rule add_prefix_ids_gff:
         "add-prefixed-id --in-file {input} --out-file {output} --format gff  --attr-name {params.id_attr} --prefix {params.prefix} &> {log}"
 
 
-rule add_kocherlab_ids_gtf:
+rule add_prefix_ids_gtf:
     input:
         config["gtf_input"],
     output:
@@ -42,7 +42,7 @@ rule add_kocherlab_ids_gtf:
         mem_mb=2000,
     threads: 1
     shell:
-        "add-prefixed-id --in-file {input} --out-file {output} --format gtf --prefix {params.prefix} --attr-name kocherlab_id &> {log}"
+        "add-prefixed-id --in-file {input} --out-file {output} --format gtf  --attr-name {params.id_attr} --prefix {params.prefix} &> {log}"
 
 
 rule gff_to_sequences:
