@@ -24,8 +24,12 @@ parser:
           help: "Name of BUSCO database"
           type: str
           required: True
+        id-attribute:
+          help: "Attribute name to use with the prefix ID (note: only lowercase attributes are supported, e.g. 'lab_id' or 'my_id')"
+          type: str
+          required: True
         id-prefix:
-          help: "Prefix for the assign to IDs (e.g. LPRA gives LPRA_<ID>)"
+          help: "Prefix for the assign to attribute (e.g. LPRA gives LPRA_<ID>)"
           type: str
           required: True
         assembly-version:
@@ -75,6 +79,7 @@ setup:
 snakemake:
   modules:
     - process_annotations
+    - process_assembly
     - assembly_compleasm
     - annotations_compleasm
     - download_compleasm

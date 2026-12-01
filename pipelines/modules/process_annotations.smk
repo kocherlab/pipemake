@@ -6,14 +6,9 @@ rule all:
         f"Processed/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}_pep.fa",
 
 
-ruleorder: link_assembly_compleasm > link_annotations_compleasm > assembly_compleasm > annotations_compleasm
+ruleorder: link_annotations_compleasm > annotations_compleasm
 
-use rule assembly_compleasm as link_assembly_compleasm with:
-    input:
-        assembly_fasta=config["assembly_fasta"],
-        compleasm_library=f"Downloads/compleasm/{config['busco_database']}.done",
-
-rule add_kocherlab_ids_gff:
+rule add_prefix_ids_gff:
     input:
         config["gff_input"],
     output:
@@ -22,13 +17,14 @@ rule add_kocherlab_ids_gff:
         f"logs/add-kocherlab-ids-gff/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}.log",
     params:
         prefix=config["id_prefix"],
+        id_attr=config["id_attribute"],
     singularity:
         "docker://aewebb/pipemake_utils:v1.6.1"
     resources:
         mem_mb=2000,
     threads: 1
     shell:
-        "add-prefixed-id --in-file {input} --out-file {output} --format gff --prefix {params.prefix} --attr-name kocherlab_id &> {log}"
+        "add-prefixed-id --in-file {input} --out-file {output} --format gff  --attr-name {params.id_attr} --prefix {params.prefix} &> {log}"
 
 
 rule add_kocherlab_ids_gtf:
