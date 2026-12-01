@@ -16,15 +16,15 @@ rule add_prefix_ids_gff:
     log:
         f"logs/add-kocherlab-ids-gff/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}.log",
     params:
+        attr_name=config["id_attribute"],
         prefix=config["id_prefix"],
-        id_attr=config["id_attribute"],
     singularity:
         "docker://aewebb/pipemake_utils:v1.6.1"
     resources:
         mem_mb=2000,
     threads: 1
     shell:
-        "add-prefixed-id --in-file {input} --out-file {output} --format gff  --attr-name {params.id_attr} --prefix {params.prefix} &> {log}"
+        "add-prefixed-id --in-file {input} --out-file {output} --format gff  --attr-name {params.attr_name} --prefix {params.prefix} &> {log}"
 
 
 rule add_prefix_ids_gtf:
@@ -35,6 +35,7 @@ rule add_prefix_ids_gtf:
     log:
         f"logs/add-kocherlab-ids-gtf/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}.log",
     params:
+        attr_name=config["id_attribute"],
         prefix=config["id_prefix"],
     singularity:
         "docker://aewebb/pipemake_utils:v1.6.1"
@@ -42,7 +43,7 @@ rule add_prefix_ids_gtf:
         mem_mb=2000,
     threads: 1
     shell:
-        "add-prefixed-id --in-file {input} --out-file {output} --format gtf  --attr-name {params.id_attr} --prefix {params.prefix} &> {log}"
+        "add-prefixed-id --in-file {input} --out-file {output} --format gtf  --attr-name {params.attr_name} --prefix {params.prefix} &> {log}"
 
 
 rule gff_to_sequences:
