@@ -6,7 +6,7 @@ rule all:
 rule assembly_compleasm:
     input:
         assembly_fasta=f"Assembly/{config['species']}_{config['assembly_version']}.fa",
-        compleasm_library=f"Downloads/compleasm/{config['busco_database']}.done",
+        compleasm_library=f"Downloads/compleasm/",
     output:
         "Assembly/compleasm/summary.txt",
     log:
@@ -21,4 +21,4 @@ rule assembly_compleasm:
         mem_mb=12000,
     threads: 12
     shell:
-        "compleasm run -t{threads} -L {params.download_dir} -l {params.busco_db} -a {input.assembly_fasta} -o {params.output_dir} &> {log}"
+        "compleasm run -t{threads} -L {input.compleasm_library} -l {params.busco_db} -a {input.assembly_fasta} -o {params.output_dir} &> {log}"

@@ -4,9 +4,15 @@ rule all:
         f"Processed/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}.gtf",
         f"Processed/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}_trans.fa",
         f"Processed/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}_pep.fa",
+        f"Processed/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}_trans.longest.fa",
+        f"Processed/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}_pep.longest.fa",
+        f"Processed/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}.compleasm",
+        f"Processed/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}.longest.compleasm",
+        f"Processed/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}.busco",
+        f"Processed/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}.longest.busco",
 
 
-ruleorder: link_annotations_compleasm > annotations_compleasm
+ruleorder: link_annotations_compleasm > link_annotations_busco > annotations_compleasm > annotations_busco
 
 rule add_prefix_ids_gff:
     input:
@@ -19,7 +25,7 @@ rule add_prefix_ids_gff:
         attr_name=config["id_attribute"],
         prefix=config["id_prefix"],
     singularity:
-        "docker://aewebb/pipemake_utils:v1.6.1"
+        "docker://aewebb/pipemake_utils:v1.6.3"
     resources:
         mem_mb=2000,
     threads: 1
@@ -38,7 +44,7 @@ rule add_prefix_ids_gtf:
         attr_name=config["id_attribute"],
         prefix=config["id_prefix"],
     singularity:
-        "docker://aewebb/pipemake_utils:v1.6.1"
+        "docker://aewebb/pipemake_utils:v1.6.3"
     resources:
         mem_mb=2000,
     threads: 1
@@ -65,7 +71,7 @@ rule gff_to_sequences:
         mem_mb=8000,
     threads: 1
     shell:
-        "gffread -w {output.transcripts} -y {output.proteins} -g {input.assembly_fasta} {input.gff_file} &> {log}"
+        "gffread -x {output.transcripts} -y {output.proteins} -g {input.assembly_fasta} {input.gff_file} &> {log}"
 
 
 rule update_headers:
@@ -79,18 +85,106 @@ rule update_headers:
     log:
         f"logs/update-header/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}.{{seq_type}}.log",
     singularity:
-        "docker://aewebb/pipemake_utils:v1.6.1"
+        "docker://aewebb/pipemake_utils:v1.6.3"
     resources:
         mem_mb=2000,
     threads: 1
     shell:
         "update-header --gff-file {input.gff_file} --fasta-file {input.fasta_file} --out-file {output} --id-attr kocherlab_id &> {log}"
 
+rule longest_transcript:
+    input:
+        f"Processed/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}_{{seq_type}}.fa",
+    output:
+        f"Processed/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}_{{seq_type}}.longest.fa",
+    wildcard_constraints:
+        seq_type="trans|pep",
+    log:
+        f"logs/longest-transcript/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}.{{seq_type}}.log",
+    params:
+        output_prefix=subpath(output[0], strip_suffix=".fa"),
+        molecule=lambda wildcards: "CDS" if wildcards.seq_type == "trans" else "AA",
+    singularity:
+        "docker://aewebb/pipemake_utils:v1.6.3"
+    resources:
+        mem_mb=2000,
+    threads: 1
+    shell:
+        "longest-transcript --database pipemake --input-filename {input} --output-prefix {params.output_prefix} --input-type {params.molecule} --output-type {params.molecule} &> {log}"
+
+
 use rule annotations_compleasm as link_annotations_compleasm with:
     input:
-        transcript_fasta=f"Processed/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}_trans.fa",
+        protein_fasta=f"Processed/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}_trans.fa",
         compleasm_library=f"Downloads/compleasm/{config['busco_database']}.done",
 
+rule copy_compleasm_annotation_summary:
+    input:
+        "Annotations/compleasm/summary.txt",
+    output:
+        f"Processed/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}.compleasm",
+    localrule: True
+    run:
+        import shutil
+
+        shutil.copy(input[0], output[0])
+
+use rule annotations_busco as link_annotations_busco with:
+    input:
+        protein_fasta=f"Processed/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}_pep.fa",
+        download_dir=f"Downloads/BUSCO/lineages/{config['busco_database']}",
+
+rule copy_busco_annotation_summary:
+    input:
+        "Annotations/BUSCO/summary.txt",
+    output:
+        f"Processed/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}.busco",
+    localrule: True
+    run:
+        import shutil
+
+        shutil.copy(input[0], output[0])
 
 
+use rule annotations_compleasm as link_annotations_compleasm_longest with:
+    input:
+        protein_fasta=f"Processed/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}_trans.longest.fa",
+        compleasm_library=f"Downloads/compleasm/{config['busco_database']}.done",
+    output:
+        "Annotations/compleasm_longest/summary.txt",
+    log:
+        "logs/compleasm/annotations_compleasm_longest.log",
 
+
+rule copy_compleasm_longest_annotation_summary:
+    input:
+        "Annotations/compleasm_longest/summary.txt",
+    output:
+        f"Processed/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}.longest.compleasm",
+    localrule: True
+    run:
+        import shutil
+
+        shutil.copy(input[0], output[0])
+
+
+use rule annotations_busco as link_annotations_busco_longest with:
+    input:
+        protein_fasta=f"Processed/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}_pep.longest.fa",
+        download_dir=f"Downloads/BUSCO/lineages/{config['busco_database']}",
+    output:
+        "Annotations/BUSCO_longest/summary.txt",
+    log:
+        "logs/BUSCO/annotations_busco_longest.log",
+
+
+rule copy_busco_longest_annotation_summary:
+    input:
+        "Annotations/BUSCO_longest/summary.txt",
+    output:
+        f"Processed/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}.longest.busco",
+    localrule: True
+    run:
+        import shutil
+
+        shutil.copy(input[0], output[0])
