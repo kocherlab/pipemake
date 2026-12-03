@@ -80,6 +80,11 @@ snakemake:
   modules:
     - process_annotations
     - process_assembly
+    - assembly_busco
     - assembly_compleasm
+    - annotations_busco
     - annotations_compleasm
+    - download_busco
     - download_compleasm
+    
+
