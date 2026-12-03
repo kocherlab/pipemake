@@ -5,7 +5,7 @@ rule all:
 
 rule annotations_compleasm:
     input:
-        protein_fasta=f"Annotations/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}_trans.fa",
+        protein_fasta=f"Annotations/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}_pep.fa",
         compleasm_library=f"Downloads/compleasm/",
     output:
         "Annotations/compleasm/summary.txt",

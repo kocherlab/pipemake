@@ -11,8 +11,8 @@ rule all:
         f"Processed/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}.busco",
         f"Processed/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}.longest.busco",
 
-
 ruleorder: link_annotations_compleasm > link_annotations_busco > annotations_compleasm > annotations_busco
+ruleorder: link_annotations_compleasm_longest > link_annotations_busco_longest > annotations_compleasm > annotations_busco
 
 rule add_prefix_ids_gff:
     input:
