@@ -6,12 +6,12 @@ parser:
     basic:
       args:
         aa-transcript-fasta:
-          help: "Amino acid transcript file"
+          help: "Canonical protein FASTA file"
           type: str
           required: True
           action: confirmFile
         eggnog-data-dir:
-          help: "The eggNOG database directory. If the database is not present, it will be downloaded. Please note: The eggNOG database is large and ideally should be downloaded once and shared across multiple runs of this pipeline."
+          help: "The eggNOG database directory. If the database is not present, it will be downloaded. Please note: The eggNOG database is large and ideally should be downloaded once and shared across multiple runs of this pipeline. We recommend storing it outside of the working directory"
           type: str
           required: True
           action: externalPath
@@ -41,7 +41,7 @@ setup:
     methods: 
       file-str: "{aa-transcript-fasta}"
     args:
-      standardized_filename: "Annotations/Unprocessed/{species}_{assembly-version}.{annotation-version}_pep.fa"
+      standardized_filename: "Annotations/EggNOG/{species}_{assembly-version}.{annotation-version}_pep.fa"
       copy_method: "copy"
       gzipped: False
 
