@@ -14,6 +14,7 @@ rule annotations_busco:
     params:
         download_dir=subpath(input.download_dir, ancestor=2),
         output_dir=subpath(output[0], parent=True),
+        output_suffix=subpath(subpath(output[0], parent=True), basename=True),
         busco_db=config["busco_database"],
     singularity:
         "docker://ezlabgva/busco:v6.1.0_cv3"
@@ -23,6 +24,6 @@ rule annotations_busco:
     shell:
         """
         busco -i {input.protein_fasta} -o {params.output_dir} -l {params.busco_db} -m proteins -c {threads} --download_path {params.download_dir} -f &> {log}
-        summary_prefix=$(ls {params.output_dir} | grep -o 'short_summary.*BUSCO' | uniq)
+        summary_prefix=$(ls {params.output_dir} | grep -o 'short_summary.*{params.output_suffix}' | uniq)
         cp {params.output_dir}/${{summary_prefix}}.txt {params.output_dir}/summary.txt
         """
