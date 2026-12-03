@@ -116,7 +116,7 @@ rule longest_transcript:
 use rule annotations_compleasm as link_annotations_compleasm with:
     input:
         protein_fasta=f"Processed/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}_pep.fa",
-        compleasm_library=f"Downloads/compleasm/{config['busco_database']}.done",
+        compleasm_library="Downloads/compleasm/",
 
 rule copy_compleasm_annotation_summary:
     input:
@@ -149,7 +149,7 @@ rule copy_busco_annotation_summary:
 use rule annotations_compleasm as link_annotations_compleasm_longest with:
     input:
         protein_fasta=f"Processed/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}_pep.longest.fa",
-        compleasm_library=f"Downloads/compleasm/{config['busco_database']}.done",
+        compleasm_library="Downloads/compleasm/",
     output:
         "Annotations/compleasm_longest/summary.txt",
     log:

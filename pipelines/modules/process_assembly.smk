@@ -13,7 +13,7 @@ ruleorder: link_assembly_compleasm > link_assembly_busco > assembly_compleasm > 
 use rule assembly_compleasm as link_assembly_compleasm with:
     input:
         assembly_fasta=config["assembly_fasta"],
-        compleasm_library=f"Downloads/compleasm/{config['busco_database']}",
+        compleasm_library="Downloads/compleasm/",
 
 rule copy_assembly_compleasm_summary:
     input:
