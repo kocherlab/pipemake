@@ -1,6 +1,6 @@
 rule all:
     input:
-        f"Downloads/compleasm/{config['busco_database']}.done",
+        f"Downloads/compleasm/",
 
 
 rule download_compleasm_library:
