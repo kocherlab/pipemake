@@ -20,4 +20,4 @@ rule annotations_compleasm:
         mem_mb=12000,
     threads: 12
     shell:
-        "compleasm run -t{threads} -L {input.compleasm_library} -l {params.busco_db} -p {input.protein_fasta} -o {params.output_dir} &> {log}"
+        "compleasm protein -t{threads} -L {input.compleasm_library} -l {params.busco_db} -p {input.protein_fasta} -o {params.output_dir} &> {log}"
