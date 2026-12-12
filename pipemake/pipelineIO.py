@@ -259,8 +259,13 @@ class ConfigPipelineIO:
                         f"Setup argument {setup_value_arg} not found among pipeline arguments"
                     )
 
+            # Replace the hyphens in the argument names only, i.e. within the braces
+            arg_string = re.sub(
+                r"\{[^}]*\}", lambda _m: _m.group(0).replace("-", "_"), arg_string
+            )
+
             # Replace the setup value arguments with the pipeline arguments
-            return arg_string.replace("-", "_").format(**pipeline_args)
+            return arg_string.format(**pipeline_args)
 
         # Confirm the workflow prefix is specified
         if "workflow_dir" not in pipeline_args:

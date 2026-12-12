@@ -38,7 +38,11 @@ class Singularity:
 
     def processURL(self):
         # Set the image name and tag
-        image_name, image_tag = self._url.rsplit("/", 1)[-1].split(":")
+        image_name, _, image_tag = self._url.rsplit("/", 1)[-1].partition(":")
+
+        # Confirm the url has a tag, as an untagged image cannot be pinned to a version
+        if not image_tag:
+            raise Exception(f"Container URL must include a tag: {self._url}")
 
         # Set the image name
         image_filename = f"{image_name}.{image_tag}.sif"
@@ -88,8 +92,12 @@ class Singularity:
     def returnPath(self):
         return self._image_filename
 
-    def updateContainer(self, str):
-        return str.replace(self._url, self._image_filename)
+    def updateContainer(self, container_str):
+        for quote in ['"', "'"]:
+            container_str = container_str.replace(
+                f"{quote}{self._url}{quote}", f"{quote}{self._image_filename}{quote}"
+            )
+        return container_str
 
     @classmethod
     def fromURL(cls, url, singularity_path=""):

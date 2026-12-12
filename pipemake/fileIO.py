@@ -98,8 +98,8 @@ class FileIO:
 
         # Copy to a compressed status
         elif not self.gzipped and gzipped:
-            with open(self.filename, "r") as f_in, gzip.open(
-                dest_filename, "wt"
+            with open(self.filename, "rb") as f_in, gzip.open(
+                dest_filename, "wb"
             ) as f_out:
                 shutil.copyfileobj(f_in, f_out)
 
@@ -136,11 +136,13 @@ class TableIO:
         self.samples = defaultdict(list)
         self.pipeline_arg = None
 
-        if self._sample_keywords and set(self._sample_keywords).isdisjoint(
-            set(self._table_dataframe.columns)
-        ):
+        # Confirm all of the sample columns are in the DataFrame
+        missing_keywords = set(self._sample_keywords) - set(
+            self._table_dataframe.columns
+        )
+        if missing_keywords:
             raise Exception(
-                f"Unable to assign sample column ({list(set(self._sample_keywords) - set(self._table_dataframe.columns))}) in DataFrame columns: {self._table_dataframe.columns}"
+                f"Unable to assign sample column ({sorted(missing_keywords)}) in DataFrame columns: {self._table_dataframe.columns}"
             )
 
         # If no sample column is given, confirm there is a single row
@@ -151,9 +153,13 @@ class TableIO:
         for col in self._table_dataframe.columns:
             if col in self._sample_keywords:
                 self.samples[col] = list(self._table_dataframe[col])
-            elif "filename" in col:
+            elif col == "filename":
                 self._file_columns.add(col)
             elif ":" in col:
+                if col.count(":") > 1:
+                    raise Exception(
+                        f"Column names may only contain one colon (wildcard:value): {col}"
+                    )
                 wildcard_item, sample_item = col.split(":")
                 self.samples[wildcard_item].append(sample_item)
                 self._file_columns.add(wildcard_item)
@@ -167,13 +173,12 @@ class TableIO:
                 raise Exception("Sample names are not unique")
 
         if len(self._file_columns) > 1:
-            raise Exception("Files may only exist within a single column")
+            raise Exception("Files may only exist within a single column or split by wildcards (e.g. reads:R1, reads:R2)")
 
-    @property
-    def _file_column(self):
-        if len(self._file_columns) > 1:
-            raise Exception("Files may exist within a single column")
-        return list(self._file_columns)[0]
+    def _isFileColumn(self, column_str):
+
+        # File columns are either a filename column, or a wildcard column (wildcard:value)
+        return column_str in self._file_columns or column_str.split(":")[0] in self._file_columns
 
     @classmethod
     def fromFilenameStr(cls, table_filename, sep="\t", **kwargs):
@@ -217,13 +222,13 @@ class TableIO:
         for _, row_dict in self._table_dataframe.iterrows():
             # Assign the non-filename wildcards for the row
             str_wildcards = {
-                _c: _v for _c, _v in row_dict.items() if self._file_column not in _c
+                _c: _v for _c, _v in row_dict.items() if not self._isFileColumn(_c)
             }
 
             # Loop the row columns (i.e. indices)
             for file_col, sample_filename in row_dict.items():
                 # Confirm the row column (i.e. index) is a filename
-                if self._file_column not in file_col:
+                if not self._isFileColumn(file_col):
                     continue
 
                 # Skip if sample filename is blank (e.g. No R2 filename)
@@ -265,8 +270,9 @@ class TableIO:
             # Loop the dataframe by row
             for _, row_dict in self._table_dataframe.iterrows():
                 for file_col, sample_filename in row_dict.items():
+
                     # Confirm the row column (i.e. index) is a filename
-                    if self._file_column not in file_col:
+                    if not self._isFileColumn(file_col):
                         continue
 
                     # Skip if sample filename is blank (e.g. No R2 filename)

@@ -40,7 +40,7 @@ def confirmDir():
     class customAction(argparse.Action):
         def __call__(self, parser, args, value, option_string=None):
             if not os.path.isdir(value):
-                raise IOError(f"Unable to find directory: {value}")
+                parser.error(f"Unable to find directory: {value}")
             setattr(args, self.dest, value)
 
     return customAction
@@ -52,7 +52,7 @@ def confirmFile():
     class customAction(argparse.Action):
         def __call__(self, parser, args, value, option_string=None):
             if not os.path.isfile(value):
-                raise IOError(f"Unable to find file: {value}")
+                parser.error(f"Unable to find file: {value}")
             setattr(args, self.dest, value)
 
     return customAction
@@ -64,7 +64,7 @@ def externalPath():
             if not os.path.exists(value):
                 parent_dir = os.path.dirname(value)
                 if not os.path.isdir(parent_dir):
-                    raise argparse.ArgumentTypeError(
+                    parser.error(
                         f"Path {value} does not exist and its parent directory {parent_dir} does not exist"
                     )
             setattr(args, self.dest, os.path.abspath(value))
@@ -234,10 +234,7 @@ class PipelineParser:
                     mutually_exclusive_args["required"] = False
 
                 # Reassign the pipeline_arg_group based on required status
-                if (
-                    pipeline_arg_group == "basic"
-                    and "required" in mutually_exclusive_args
-                ):
+                if pipeline_arg_group == "basic" and mutually_exclusive_args["required"]:
                     mutually_exclusive_group = "required"
                 elif pipeline_arg_group == "basic":
                     mutually_exclusive_group = "optional"
@@ -282,6 +279,11 @@ class PipelineParser:
                 if "type" in _arg_args:
                     _arg_args = self._processArgType(_arg_args)
 
+                # Warn if an externalPath argument sets options that are overridden
+                if "action" in _arg_args and _arg_args["action"] == "externalPath":
+                    if "default" in _arg_args or ("required" in _arg_args and not _arg_args["required"]):
+                        logging.warning("externalPath overrides default and required options. Please update the config to remove this warning.")
+
                 # Process the arg action, if applicable
                 if "action" in _arg_args:
                     _arg_args = self._processArgAction(_arg_args)
@@ -311,7 +313,11 @@ class PipelineParser:
                 if "mutually-exclusive" in _arg_args:
                     arg_group = _arg_args["mutually-exclusive"]
                     del _arg_args["mutually-exclusive"]
-                elif pipeline_arg_group == "basic" and "required" in _arg_args:
+                elif (
+                    pipeline_arg_group == "basic"
+                    and "required" in _arg_args
+                    and _arg_args["required"]
+                ):
                     arg_group = "required"
                 elif pipeline_arg_group == "basic":
                     arg_group = "optional"
@@ -384,11 +390,22 @@ class PipelineParser:
     @staticmethod
     def _processArgType(arg_args):
         try:
-            arg_args["type"] = locate(arg_args["type"])
+            arg_type = locate(arg_args["type"])
         except:
             logging.exception(f"Unable to locate type: {arg_args['type']}")
             raise
 
+        # locate returns None for an unknown name, so confirm the type is callable
+        if not callable(arg_type):
+            raise ValueError(f"Unable to locate type: {arg_args['type']}")
+
+        # Check if the type is bool, which is not supported
+        if arg_type is bool:
+            raise ValueError(
+                "Type bool is not supported, use action: store_true or store_false"
+            )
+
+        arg_args["type"] = arg_type
         return arg_args
 
     @staticmethod
@@ -404,6 +421,7 @@ class PipelineParser:
         # Assign the externalPath action
         elif arg_args["action"] == "externalPath":
             arg_args["action"] = externalPath()
+            arg_args["required"] = True
 
         return arg_args
 
@@ -490,12 +508,12 @@ class PipelineParser:
                     if "function" not in suffix_dict:
                         raise Exception(f"Suffix dict not supported: {suffix_dict}")
 
-                    if suffix["function"] == "jobTimeStamp":
+                    if suffix_dict["function"] == "jobTimeStamp":
                         default_str += jobTimeStamp()
-                    elif suffix["function"] == "jobRandomString":
+                    elif suffix_dict["function"] == "jobRandomString":
                         default_str += jobRandomString()
                     else:
-                        raise Exception(f"Function not supported: {suffix['function']}")
+                        raise Exception(f"Function not supported: {suffix_dict['function']}")
 
         # Assign the default string
         arg_args["default"] = default_str

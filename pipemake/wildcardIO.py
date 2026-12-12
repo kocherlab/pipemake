@@ -1,6 +1,7 @@
 import os
+import re
+import math
 import logging
-import itertools
 
 from collections import defaultdict
 from snakemake.io import glob_wildcards
@@ -43,6 +44,17 @@ class WildcardIO:
 
     @classmethod
     def fromStr(cls, wildcard_str, **kwargs):
+        
+        # Wildcards are only supported in the filename, not the directory
+        if "{" in os.path.dirname(wildcard_str):
+            raise Exception(
+                f"Wildcards are only supported in the filename, not the directory: {wildcard_str}"
+            )
+
+        # Wildcard constraints, such as {sample,[^_]+}, are not supported
+        if re.search(r"\{\w+,", wildcard_str):
+            raise Exception(f"Wildcard constraints are not supported: {wildcard_str}")
+
         # Create a dictionary to store the wildcard values
         wildcard_dict = defaultdict(list)
 
@@ -56,6 +68,7 @@ class WildcardIO:
 
             # Loop the wildcard values
             for wildcard_value in wildcard_values:
+                
                 # Skip if the wildcard value is not a path
                 if os.sep in wildcard_value:
                     # Assign the possible wildcard directory
@@ -77,7 +90,7 @@ class WildcardIO:
 
     def standardizedFiles(self, standardized_wildcard, **kwargs):
         # Create list of the wildcard name and values
-        wildcard_names, wildcard_values = zip(*self.wildcard_dict.items())
+        wildcard_names = list(self.wildcard_dict)
 
         standardized_names = glob_wildcards(standardized_wildcard)._fields
 
@@ -88,37 +101,48 @@ class WildcardIO:
 
         self.pipeline_arg = standardized_wildcard
 
-        # Format the wildcard str for the sample and standardized file
-        for sample_wildcard_dict in [
-            dict(zip(wildcard_names, v)) for v in itertools.product(*wildcard_values)
-        ]:
-            sample_filename = self.wildcard_str.format(**sample_wildcard_dict)
+        # The values the user listed for each wildcard, as strings.
+        allowed_values = {
+            name: {str(_v) for _v in values}
+            for name, values in self.wildcard_dict.items()
+        }
 
-            # Confirm the sample file exists
-            if not os.path.isfile(sample_filename):
-                logging.warning(
-                    f"Unable to find file: {sample_filename}. This may occur if wildcards are not always combined."
-                )
+        # Track the total number of files that were found and standardized
+        total_listed_files = 0
+
+        # Find the existing files from the wildcard string
+        found_files = glob_wildcards(self.wildcard_str)
+
+        # Loop the found files and standardize them
+        for values in zip(*found_files):
+
+            # Create a dictionary of the wildcard names and values for the sample file
+            sample_wildcard_dict = dict(zip(found_files._fields, values))           
+
+            # Skip files whose wildcard values are not in the wildcard dict
+            if any(
+                value not in allowed_values[name]
+                for name, value in sample_wildcard_dict.items()
+            ):
                 continue
 
-            # Check if any standardized wildcards are missing
-            missing_wildcards = [
-                _w
-                for _w in glob_wildcards(standardized_wildcard)._fields
-                if _w not in sample_wildcard_dict
-            ]
+            total_listed_files += 1
 
-            # Confirm the wildcards provided are in the sample wildcard dict
-            if missing_wildcards:
-                raise Exception(
-                    f"Unable to assign [{', '.join(missing_wildcards)}] in {standardized_wildcard}. Please confirm the same wildcards are used in the sample and standardized filenames."
-                )
-
+            sample_filename = self.wildcard_str.format(**sample_wildcard_dict)
             standardized_filename = standardized_wildcard.format(**sample_wildcard_dict)
 
             # Standardize the file
             sample_file = FileIO.create(sample_filename)
             sample_file.standardize(standardized_filename, **kwargs)
+
+        # Report the combinations of listed values that have no file
+        total_expected = math.prod(len(_values) for _values in allowed_values.values())
+        total_missing_files = total_expected - total_listed_files
+        if total_missing_files:
+            logging.warning(
+                f"Unable to find {total_missing_files} of {total_expected} files from the wildcard combinations. "
+                "This may occur if wildcards are not always combined."
+            )
 
     def returnPaths(self, copy_method="symbolic_link", **kwargs):
         if copy_method == "copy":

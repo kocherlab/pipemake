@@ -1,5 +1,6 @@
 import os
 import pytest
+import shutil
 import tempfile
 import unittest.mock
 
@@ -140,7 +141,7 @@ def test_pipemake_main_table_w_error(table_str):
 
     # Run pipemake with the test command
     with unittest.mock.patch("sys.argv", test_cmd):
-        with pytest.raises(Exception):
+        with pytest.raises(SystemExit):
             main()
 
 
@@ -403,3 +404,67 @@ def test_pipemake_main_overwrite_current_directory_refused(tmp_path, monkeypatch
         runPipemake(monkeypatch, ".", "--overwrite")
     assert (workflow / "input.vcf").read_text() == "vcf"
 
+
+@pytest.mark.parametrize("copy_error", [False, True])
+def test_pipemake_main_overwrite_failed_build_restores_previous(
+    tmp_path, monkeypatch, copy_error
+):
+    workflow = tmp_path / "workflow"
+    runPipemake(monkeypatch, workflow)
+    result = workflow / "result.txt"
+    result.write_text("old")
+
+    # Fail the build, and optionally the copy of the failed log
+    with (
+        unittest.mock.patch(
+            "pipemake.pipemake.SnakePipelineIO.writeConfig",
+            side_effect=RuntimeError("build failed"),
+        ),
+        unittest.mock.patch(
+            "pipemake.pipemake.shutil.copy",
+            side_effect=PermissionError("copy failed") if copy_error else shutil.copy,
+        ),
+    ):
+        # The original build error must be raised, even if the log copy fails
+        with pytest.raises(RuntimeError, match="build failed"):
+            runPipemake(monkeypatch, workflow, "--overwrite")
+
+    # The previous workflow must be back, and unchanged
+    assert result.read_text() == "old"
+    assert (workflow / "Snakefile").is_file()
+    assert (workflow / "pipemake" / "pipeline.log").is_file()
+
+    # Only the failed log, if it could be copied, should be left beside the workflow
+    failed_logs = list(tmp_path.glob("workflow.failed.*.log"))
+    assert [p for p in tmp_path.iterdir() if p.name != "workflow"] == failed_logs
+    if copy_error:
+        assert not failed_logs
+    else:
+        assert "pipemake version" in failed_logs[0].read_text()
+
+
+def test_pipemake_main_overwrite_removes_previous_workflow(tmp_path, monkeypatch):
+    workflow = tmp_path / "workflow"
+    runPipemake(monkeypatch, workflow)
+    (workflow / "result.txt").write_text("old")
+
+    runPipemake(monkeypatch, workflow, "--overwrite")
+
+    # The renamed previous workflow must be deleted after a successful build
+    assert not (workflow / "result.txt").exists()
+    assert [p.name for p in tmp_path.iterdir()] == ["workflow"]
+
+
+def test_pipemake_main_failed_build_wo_previous_workflow(tmp_path, monkeypatch):
+    workflow = tmp_path / "workflow"
+
+    with unittest.mock.patch(
+        "pipemake.pipemake.SnakePipelineIO.writeConfig",
+        side_effect=RuntimeError("build failed"),
+    ):
+        with pytest.raises(RuntimeError, match="build failed"):
+            runPipemake(monkeypatch, workflow)
+
+    # Nothing to restore, so no previous or failed log files are created
+    assert not list(tmp_path.glob("workflow_previous.*"))
+    assert not list(tmp_path.glob("workflow.failed.*"))

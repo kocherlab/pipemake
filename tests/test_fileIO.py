@@ -1,3 +1,4 @@
+import gzip
 import pytest
 import os
 import tempfile
@@ -249,9 +250,117 @@ def test_TableIO_returnPaths(filename, copy_method):
 
 
 @pytest.mark.parametrize(
+    "filename, copy_method",
+    [
+        ("tests/files/fileIO/id_table.tsv", "symbolic_link"),
+        ("tests/files/fileIO/id_table.tsv", "copy"),
+    ],
+)
+def test_TableIO_returnPaths_no_file_column(filename, copy_method):
+    test_seqtable = TableIO.fromFilenameStr(filename, sample_keywords=["samples"])
+    assert test_seqtable.returnPaths(copy_method) == []
+
+
+@pytest.mark.parametrize(
     "filename",
     ["tests/files/fileIO/test_table.tsv"],
 )
 def test_TableIO_returnSamples(filename):
     test_seqtable = TableIO.fromFilenameStr(filename, sample_keywords=["samples"])
     assert test_seqtable.returnSamples()["samples"] == ["test1", "test2"]
+
+
+@pytest.mark.parametrize("column", ["libtype", "reads_type", "treads"])
+def test_TableIO_standardizedFiles_column_name_contains_file_column(tmp_path, column):
+    # Create the sequence files and a table with a column that is not a file column
+    for filename in ["test1_R1.fq", "test1_R2.fq"]:
+        (tmp_path / filename).write_text("")
+    table_filename = tmp_path / "table.tsv"
+    table_filename.write_text(
+        f"samples\t{column}\treads:R1\treads:R2\n"
+        f"test1\tpaired\t{tmp_path}/test1_R1.fq\t{tmp_path}/test1_R2.fq\n"
+    )
+
+    test_seqtable = TableIO.fromFilenameStr(
+        str(table_filename), sample_keywords=["samples"]
+    )
+    test_seqtable.standardizedFiles(
+        "{samples}_{" + column + "}_{reads}.fq", workflow_dir=str(tmp_path / "out")
+    )
+
+    # The column must be a wildcard value, and not mistaken for a file column
+    assert test_seqtable._file_columns == {"reads"}
+    assert test_seqtable.returnPaths() == [str(tmp_path)]
+    for reads in ["R1", "R2"]:
+        assert os.path.islink(tmp_path / "out" / f"test1_paired_{reads}.fq")
+
+
+@pytest.mark.parametrize(
+    "column", ["original_filename", "filename_note", "old_filename_v2"]
+)
+def test_TableIO_filename_column_name_contains_filename(tmp_path, column):
+    # Create a table with a filename column and a column that only contains "filename"
+    (tmp_path / "test1.fq").write_text("")
+    table_filename = tmp_path / "table.tsv"
+    table_filename.write_text(
+        f"samples\tfilename\t{column}\n"
+        f"test1\t{tmp_path}/test1.fq\tnote\n"
+    )
+
+    test_seqtable = TableIO.fromFilenameStr(
+        str(table_filename), sample_keywords=["samples"]
+    )
+
+    # Only the filename column is a file column
+    assert test_seqtable._file_columns == {"filename"}
+    assert column in test_seqtable._table_columns
+
+
+@pytest.mark.parametrize(
+    "file_bytes",
+    [
+        b"@read1\nACGT\n+\nIIII\n",
+        b"@read1\r\nACGT\r\n+\r\nIIII\r\n",
+        b"@read1\nACGT\xff\xfe\n+\nIIII\n",
+    ],
+)
+def test_FileIO_standardize_compress_keeps_bytes(tmp_path, file_bytes):
+    test_file = tmp_path / "test.fq"
+    test_file.write_bytes(file_bytes)
+
+    # Compress the file
+    FileIO.create(str(test_file)).standardize(
+        "test.fq.gz",
+        workflow_dir=str(tmp_path / "workflow"),
+        gzipped=True,
+        copy_method="copy",
+    )
+
+    # Confirm the bytes are unchanged
+    with gzip.open(tmp_path / "workflow" / "test.fq.gz", "rb") as f_in:
+        assert f_in.read() == file_bytes
+
+
+@pytest.mark.parametrize(
+    "sample_keywords",
+    [["bogus"], ["samples", "bogus"], ["bogus", "samples"]],
+)
+def test_TableIO_missing_sample_keyword(sample_keywords):
+    with pytest.raises(Exception, match="Unable to assign sample column"):
+        TableIO.fromFilenameStr(
+            "tests/files/fileIO/test_table.tsv", sample_keywords=sample_keywords
+        )
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [["samples", "reads:R1:x"], ["samples", "reads:R1", "reads:R2:x"]],
+)
+def test_TableIO_column_w_multiple_colons(tmp_path, columns):
+    table_path = tmp_path / "test_table.tsv"
+    table_path.write_text(
+        "\t".join(columns) + "\n" + "\t".join(["test1"] + ["file.fq"] * (len(columns) - 1)) + "\n"
+    )
+
+    with pytest.raises(Exception, match="one colon"):
+        TableIO.fromFilenameStr(str(table_path), sample_keywords=["samples"])

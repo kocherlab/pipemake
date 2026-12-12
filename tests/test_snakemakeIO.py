@@ -521,3 +521,262 @@ def test_ResourceScaler_threads_and_mem_are_independent():
 def test_ResourceScaler_non_numeric_value_w_error(resource_type):
     with pytest.raises(ValueError):
         ResourceScaler(threads=2.0, mem=2.0).scale(resource_type, "not_a_number")
+
+
+@pytest.mark.parametrize(
+    "rule_orders, rules_to_link, expected",
+    [
+        (
+            ["rule_a > rule_b"],
+            ["rule_a", "rule_b"],
+            ["ruleorder: link_rule_a > link_rule_b > rule_a > rule_b\n"],
+        ),
+        (
+            ["rule_a < rule_b"],
+            ["rule_b", "rule_a"],
+            ["ruleorder: link_rule_a < link_rule_b < rule_a < rule_b\n"],
+        ),
+        # Only one linked rule is in the rule order
+        (["rule_a > rule_b"], ["rule_a"], []),
+        # Only the rule order with two linked rules is used
+        (
+            ["rule_a > rule_b", "rule_c > rule_d"],
+            ["rule_a", "rule_b"],
+            ["ruleorder: link_rule_a > link_rule_b > rule_a > rule_b\n"],
+        ),
+        # A linked rule name that is part of another rule name is not a match
+        (["bwa_index > map"], ["index", "map"], []),
+        (
+            ["bwa_index > index"],
+            ["bwa_index", "index"],
+            ["ruleorder: link_bwa_index > link_index > bwa_index > index\n"],
+        ),
+    ],
+)
+def test_SnakePipelineIO_orderLinkedRules(rule_orders, rules_to_link, expected):
+    assert SnakePipelineIO._orderLinkedRules(rule_orders, rules_to_link) == expected
+
+
+@pytest.mark.parametrize(
+    "rule_orders, rules_to_link, error_match",
+    [
+        (["rule_a > rule_b < rule_c"], ["rule_a", "rule_b"], "ambiguous"),
+    ],
+)
+def test_SnakePipelineIO_orderLinkedRules_w_error(
+    rule_orders, rules_to_link, error_match
+):
+    with pytest.raises(ValueError, match=error_match):
+        SnakePipelineIO._orderLinkedRules(rule_orders, rules_to_link)
+
+
+@pytest.mark.parametrize(
+    "module_filename, error_match",
+    [
+        ("missing_module.smk", "Unable to open"),
+        ("missing_module", "Unable to open"),
+    ],
+)
+def test_SnakePipelineIO_exit_w_error_in_block(module_filename, error_match):
+    test_dir = tempfile.mkdtemp()
+    singularity_dir = tempfile.mkdtemp()
+
+    snakemake_job_prefix = os.path.join(test_dir, "test")
+
+    os.makedirs(snakemake_job_prefix)
+
+    # The error in the block should not be replaced by an error from closing the pipeline
+    with pytest.raises(IOError, match=error_match):
+        with SnakePipelineIO.open(
+            workflow_dir=snakemake_job_prefix,
+            pipeline_storage_dir="tests/files/snakemakeIO",
+            scale_threads=1.0,
+            scale_mem=1.0,
+            singularity_dir=singularity_dir,
+            indent_style="\t",
+            overwrite=True,
+        ) as test_pipeline:
+            test_pipeline.addModule(module_filename)
+
+    # Confirm the pipeline file was closed
+    assert test_pipeline._pipe_file.closed
+
+
+@pytest.mark.parametrize("scale_arg", ["scale_threads", "scale_mem"])
+@pytest.mark.parametrize("scale_value", [0, 0.0])
+def test_SnakePipelineIO_w_zero_scale(scale_arg, scale_value):
+    test_dir = tempfile.mkdtemp()
+    singularity_dir = tempfile.mkdtemp()
+
+    snakemake_job_prefix = os.path.join(test_dir, "test")
+
+    os.makedirs(snakemake_job_prefix)
+
+    # A scale of zero should be rejected
+    with pytest.raises(Exception):
+        SnakePipelineIO.open(
+            workflow_dir=snakemake_job_prefix,
+            pipeline_storage_dir="tests/files/snakemakeIO",
+            singularity_dir=singularity_dir,
+            **{scale_arg: scale_value},
+        )
+
+
+@pytest.mark.parametrize("missing_dir", ["modules", "scripts"])
+def test_SnakePipelineIO_w_missing_storage_dir_keeps_snakefile(missing_dir):
+    test_dir = tempfile.mkdtemp()
+    singularity_dir = tempfile.mkdtemp()
+
+    snakemake_job_prefix = os.path.join(test_dir, "test")
+    pipeline_storage_dir = os.path.join(test_dir, "storage")
+
+    os.makedirs(snakemake_job_prefix)
+
+    # Create the storage directories, except the missing one
+    for storage_dir in ["modules", "scripts"]:
+        if storage_dir != missing_dir:
+            os.makedirs(os.path.join(pipeline_storage_dir, storage_dir))
+
+    # Create an existing snakefile
+    snakefile_path = os.path.join(snakemake_job_prefix, "Snakefile")
+    with open(snakefile_path, "w") as snakefile:
+        snakefile.write("# existing snakefile\n")
+
+    # Test if the function raises an error
+    with pytest.raises(IOError, match="Unable to open"):
+        SnakePipelineIO.open(
+            workflow_dir=snakemake_job_prefix,
+            pipeline_storage_dir=pipeline_storage_dir,
+            singularity_dir=singularity_dir,
+            overwrite=True,
+        )
+
+    # Confirm the existing snakefile was not truncated
+    with open(snakefile_path) as snakefile:
+        assert snakefile.read() == "# existing snakefile\n"
+
+
+@pytest.mark.parametrize("quote", ['"', "'"])
+def test_SnakeFileIO_container_and_script_quotes(tmp_path, quote):
+    module_path = tmp_path / "test_module.smk"
+    module_path.write_text(
+        f"""rule all:
+    input:
+        "b.txt",
+
+
+rule test:
+    output:
+        "b.txt",
+    singularity:
+        {quote}docker://ubuntu:22.04{quote}
+    script:
+        {quote}../scripts/run.py{quote}
+"""
+    )
+
+    test_file = SnakeFileIO.open(str(module_path), singularity_dir=str(tmp_path))
+    rule_text = [_r for _r in test_file._file_rules if _r.rule_name == "test"][
+        0
+    ]._rule_text
+
+    # Confirm the container url and script path were updated once
+    assert "docker://ubuntu:22.04" not in rule_text
+    assert rule_text.count("ubuntu.22.04.sif") == 1
+    assert rule_text.count('"../scripts/run.py"') == 1
+    assert test_file._file_script_files == ["run.py"]
+
+
+def test_SnakeFileIO_unquoted_script_w_error(tmp_path):
+    module_path = tmp_path / "test_module.smk"
+    module_path.write_text(
+        """rule all:
+    input:
+        "b.txt",
+
+
+rule test:
+    output:
+        "b.txt",
+    script:
+        run_script
+"""
+    )
+
+    with pytest.raises(Exception, match="Unable to find a quoted path"):
+        SnakeFileIO.open(str(module_path), singularity_dir=str(tmp_path))
+
+
+def buildLinkPipeline():
+    # Create a pipeline with only the attributes needed to link rules
+    test_pipeline = SnakePipelineIO.__new__(SnakePipelineIO)
+    test_pipeline._indent_style = "\t"
+    test_pipeline._linked_rules = {}
+    test_pipeline._pipeline_IO_attributes = {
+        "rule_a": {"input": {}, "output": {"x": ['"x.txt"']}},
+        "rule_b": {"input": {"x": ['"b_x.txt"']}, "output": {}},
+        "rule_c": {"input": {"x": ['"c_x.txt"'], "y": ['"c_y.txt"']}, "output": {}},
+        "rule_d": {"input": {"z": ['"d_z.txt"']}, "output": {}},
+    }
+    return test_pipeline
+
+
+@pytest.mark.parametrize(
+    "output_rules",
+    [
+        ["rule_d"],
+        ["rule_b", "rule_d"],
+        ["rule_d", "rule_b"],
+    ],
+)
+def test_SnakePipelineIO_addSnakeLink_w_error(output_rules):
+    test_pipeline = buildLinkPipeline()
+
+    # The error should not depend on the position of the rule
+    with pytest.raises(Exception, match="different attribute names: rule_a, rule_d"):
+        test_pipeline.addSnakeLink({"input": "rule_a", "output": output_rules})
+
+
+@pytest.mark.parametrize(
+    "output_rules",
+    [
+        ["rule_b"],
+        ["rule_b", "rule_c"],
+        ["rule_c", "rule_b"],
+    ],
+)
+def test_SnakePipelineIO_addSnakeLink_multiple_output_rules(output_rules):
+    test_pipeline = buildLinkPipeline()
+    test_pipeline.addSnakeLink({"input": "rule_a", "output": output_rules})
+
+    # Confirm each output rule was linked to the input rule
+    assert set(test_pipeline._linked_rules) == set(output_rules)
+    for output_rule in output_rules:
+        assert '"x.txt"' in test_pipeline._linked_rules[output_rule]
+
+
+@pytest.mark.parametrize(
+    "expand_str, wildcard",
+    [
+        ('expand("out/{sample}.txt", config["samples"])', "sample"),
+        ('expand("out/{sample}_{read}.txt", sample=config["samples"])', "read"),
+        ('expand("out/{sample}.txt", **config)', "sample"),
+        ('expand("out/{id}.txt", sample_id=config["ids"])', "id"),
+    ],
+)
+def test_SnakePipelineIO_addSnakeLink_unnamed_expand_wildcard(expand_str, wildcard):
+    test_pipeline = buildLinkPipeline()
+    test_pipeline._pipeline_IO_attributes["rule_b"]["input"]["x"] = [expand_str]
+
+    with pytest.raises(Exception, match=f"No value found for wildcard {wildcard}"):
+        test_pipeline.addSnakeLink({"input": "rule_a", "output": "rule_b"})
+
+
+def test_SnakePipelineIO_addSnakeLink_named_expand_wildcard():
+    test_pipeline = buildLinkPipeline()
+    test_pipeline._pipeline_IO_attributes["rule_b"]["input"]["x"] = [
+        'expand("out/{sample}.txt", sample=config["samples"])'
+    ]
+    test_pipeline.addSnakeLink({"input": "rule_a", "output": "rule_b"})
+
+    assert "expand(" in test_pipeline._linked_rules["rule_b"]

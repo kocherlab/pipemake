@@ -126,3 +126,47 @@ def test_ConfigPipelineIO_fromYAML_snakefiles(config_yaml):
     config = ConfigPipelineIO.fromYAML(config_yaml)
 
     assert "fastq_filter_fastp" in config._snakefiles
+
+
+@pytest.mark.parametrize(
+    "standardized_filename, standardized_value",
+    [
+        ("in/my-file.txt", "in/my-file.txt"),
+        ("in/{sample-name}-reads.txt", "in/s1-reads.txt"),
+    ],
+)
+def test_ConfigPipelineIO_setupPipeline_keeps_hyphens(
+    tmp_path, standardized_filename, standardized_value
+):
+    # Create the input file
+    input_file = tmp_path / "input.txt"
+    input_file.write_text("")
+
+    config = ConfigPipelineIO(
+        {
+            "pipeline": "test",
+            "version": 1.0,
+            "parser": {"arg-groups": {"basic": {"args": {}}}},
+            "setup": {
+                "test_input": {
+                    "methods": {"file-str": "{input-file}"},
+                    "args": {
+                        "standardized_filename": standardized_filename,
+                        "copy_method": "copy",
+                    },
+                }
+            },
+            "snakemake": {"modules": ["test"]},
+        }
+    )
+    config.setupPipeline(
+        {
+            "workflow_dir": str(tmp_path / "workflow"),
+            "input_file": str(input_file),
+            "sample_name": "s1",
+        }
+    )
+
+    # Hyphens outside of the argument names must be kept
+    assert config.setup_pipeline_args["test_input"] == standardized_value
+    assert (tmp_path / "workflow" / standardized_value).is_file()

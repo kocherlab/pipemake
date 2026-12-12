@@ -103,8 +103,8 @@ class SnakePipelineIO:
         pipeline_job_dir="",
         singularity_dir="",
         resource_yml=None,
-        scale_threads=0,
-        scale_mem=0,
+        scale_threads=1.0,
+        scale_mem=1.0,
         indent_style="\t",
         overwrite=True,
         **kwargs,
@@ -134,23 +134,24 @@ class SnakePipelineIO:
         if not isinstance(resource_yml, (bool, type(None))):
             raise Exception(f"Invalid resource yml type: {resource_yml}")
 
-        # Confirm the scale threads and mem are integers
+        # Confirm the scale threads and mem are float
         if not isinstance(scale_threads, float):
             raise Exception(f"Invalid scale threads type: {scale_threads}")
         if not isinstance(scale_mem, float):
             raise Exception(f"Invalid scale mem type: {scale_mem}")
 
+        # Assign the resource scaler
+        self._resource_scaler = ResourceScaler(threads=scale_threads, mem=scale_mem)
+
         # Confirm the indent style
         if indent_style not in [" ", "\t"]:
             raise Exception(f"Specified indent style not supported: {indent_style}")
 
-        # Assign the basic arguments
-        self._pipe_file = open(
-            os.path.join(self._workflow_dir, self.smkp_filename), "w"
-        )
-        self._resource_yml = resource_yml
-        self._resource_scaler = ResourceScaler(threads=scale_threads, mem=scale_mem)
+        # Assign the indent style
         self._indent_style = indent_style
+
+        # Assign the basic arguments
+        self._resource_yml = resource_yml
 
         # Assign the module storage directory, and confirm it exists
         self._module_storage_dir = os.path.join(pipeline_storage_dir, "modules")
@@ -165,6 +166,11 @@ class SnakePipelineIO:
             raise IOError(
                 f"Unable to open: {self._script_storage_dir}. Please confirm the directory exists."
             )
+
+        # Open the pipeline file, after the inputs are confirmed
+        self._pipe_file = open(
+            os.path.join(self._workflow_dir, self.smkp_filename), "w"
+        )
 
         # Assign the module config directory
         self._internal_module_job_dir = os.path.join(pipeline_job_dir, "modules")
@@ -200,7 +206,11 @@ class SnakePipelineIO:
         return self
 
     def __exit__(self, exc_type, exc_value, traceback):
-        self.close()
+        # Only finalize the pipeline if the block succeeded, otherwise just release the file
+        if exc_type is None:
+            self.close()
+        else:
+            self._pipe_file.close()
 
     @classmethod
     def open(cls, *args, **kwargs):
@@ -307,13 +317,13 @@ class SnakePipelineIO:
         input_rule = link_statement["input"]
         output_block = link_statement["output"]
 
-        # Create list to store the linked files
-        file_mappings = []
+        # Create list to store the user-defined linked files
+        user_file_mappings = []
 
         # Assign input and output rules if specified
         if "file_mappings" in link_statement:
             for files in link_statement["file_mappings"]:
-                file_mappings.append(files)
+                user_file_mappings.append(files)
 
         # Convert the output block to a list for consistency
         if isinstance(output_block, str):
@@ -321,6 +331,9 @@ class SnakePipelineIO:
 
         # Loop the output rule(s) in the output block
         for output_rule in output_block:
+            # Assign the file mappings for this output rule
+            file_mappings = list(user_file_mappings)
+
             # Confirm the rules are not the same
             if input_rule == output_rule:
                 raise Exception(f"Input and output rules are the same: {input_rule}")
@@ -404,11 +417,15 @@ class SnakePipelineIO:
                     expand_wildcards = []
                     for output_wildcard in glob_wildcards(output_str)._fields:
                         output_match = re.findall(
-                            rf"{output_wildcard}=([^,)]+)", output_str
+                            rf"\b{output_wildcard}=([^,)]+)", output_str
                         )
                         if len(output_match) > 1:
                             raise Exception(
                                 f"Multiple wildcards found for {output_wildcard} in {output_str}. Please confirm the wildcard is unique."
+                            )
+                        if not output_match:
+                            raise Exception(
+                                f"No value found for wildcard {output_wildcard} in {output_str}. Please confirm the wildcard is named in the expand() call, e.g. {output_wildcard}=..."
                             )
                         expand_wildcards.append(f"{output_wildcard}={output_match[0]}")
 
@@ -632,8 +649,12 @@ class SnakePipelineIO:
 
         # Assign the order index of the rule string in the rule_orders
         for index, rule_order in enumerate(rule_orders):
+
+            # Assign the rule names in the rule order string
+            order_rules = [_r.strip() for _r in re.split(r"[<>]", rule_order)]
+
             for rule in rules_to_link:
-                if rule in rule_order:
+                if rule in order_rules:
                     rule_orders_w_links[index].append(rule)
 
         # Remove rule orders with fewer than 2 rules
@@ -643,6 +664,7 @@ class SnakePipelineIO:
 
         # Loop through the rule orders to create the linked rule orders
         for rule_order_index, rules in rule_orders_w_links.items():
+            
             # Assign the position of each rule in the rule_order str
             rule_order_str = rule_orders[rule_order_index]
 
@@ -670,10 +692,8 @@ class SnakePipelineIO:
             link_rule_order_str = "ruleorder: "
 
             # Create a sorted list of (rule_position, rule)
-            link_rule_order = [
-                (re.search(r"\b" + _r + r"\b", rule_order_str).start(), _r)
-                for _r in rules
-            ]
+            order_rules = [_r.strip() for _r in re.split(r"[<>]", rule_order_str)]
+            link_rule_order = [(order_rules.index(_r), _r) for _r in rules]
             link_rule_order.sort(key=lambda x: x[0])
 
             # Create the linked rule order string
@@ -1035,13 +1055,22 @@ class SnakeRuleIO:
 
         return rule_line
 
+    @staticmethod
+    def _findQuoted(rule_line):
+        # Find the first quoted string, using either quote style
+        quoted_match = re.search(r"([\"'])(.*?)\1", rule_line)
+        if not quoted_match:
+            raise Exception(f"Unable to find a quoted path: {rule_line.strip()}")
+
+        return quoted_match
+
     def _updateContainer(self, container_str):
         # Check if a singularity directory is specified
         if not self._singularity_dir:
             return container_str
 
         # Assign the container text
-        container_url = container_str.strip().split('"')[1]
+        container_url = self._findQuoted(container_str).group(2)
 
         # Store the container
         container = Singularity.fromURL(container_url, self._singularity_dir)
@@ -1053,7 +1082,7 @@ class SnakeRuleIO:
 
     def _updateScript(self, script_str, script_dir="scripts"):
         # Assign the script path
-        script_path = Path(script_str.strip().split('"')[1])
+        script_path = Path(self._findQuoted(script_str).group(2))
 
         # Add the script file to the list
         self._rule_script_files.append(script_path.name)
@@ -1061,8 +1090,9 @@ class SnakeRuleIO:
         # Assign the script path
         script_output_path = os.path.join("..", script_dir, script_path.name)
 
-        # Return the container path
-        return script_str.split('"')[0] + f'"{script_output_path}"'
+        # Return the script line, keeping the text before the quoted path
+        script_start = self._findQuoted(script_str).start()
+        return script_str[:script_start] + f'"{script_output_path}"'
 
     def _setParams(self):
         def mergeLines(str):

@@ -2,6 +2,7 @@ import pytest
 import os
 import tempfile
 import itertools
+import logging
 
 from pipemake.wildcardIO import WildcardIO
 
@@ -97,3 +98,68 @@ def test_WildcardIO_returnPaths(wildcard_str, sample_wildcard, copy_method):
         assert test_wildcard.returnPaths(copy_method) == [
             os.path.abspath(os.path.dirname(wildcard_str))
         ]
+
+
+@pytest.mark.parametrize(
+    "wildcard_str",
+    ["tests/files/{sample}/test_R1.fq.gz", "tests/{dir}/{sample}_{read}.fq.gz"],
+)
+def test_WildcardIO_fromStr_wildcard_in_directory(wildcard_str):
+    with pytest.raises(Exception, match="only supported in the filename"):
+        WildcardIO.fromStr(wildcard_str)
+
+
+@pytest.mark.parametrize(
+    "wildcard_str",
+    [
+        "tests/files/wildcardIO/{sample,[^_]+}_{read}.fq.gz",
+        "tests/files/wildcardIO/{sample}_{read,R[12]}.fq.gz",
+        "tests/files/wildcardIO/{sample,\\d{3}}_{read}.fq.gz",
+    ],
+)
+def test_WildcardIO_fromStr_wildcard_constraint(wildcard_str):
+    with pytest.raises(Exception, match="Wildcard constraints are not supported"):
+        WildcardIO.fromStr(wildcard_str)
+
+
+def test_WildcardIO_standardizedFiles_missing_combinations(tmp_path, caplog):
+    # Create files where the wildcards are not always combined
+    for filename in ["s0_L1.fq.gz", "s1_L2.fq.gz"]:
+        (tmp_path / filename).touch()
+
+    test_wildcard = WildcardIO.fromStr(str(tmp_path / "{sample}_{lane}.fq.gz"))
+
+    with caplog.at_level(logging.WARNING):
+        test_wildcard.standardizedFiles(
+            "{sample}_{lane}.test.fq.gz",
+            workflow_dir=str(tmp_path / "workflow"),
+            copy_method="copy",
+        )
+
+    # Confirm one summary warning was logged, with the missing count and an example
+    warnings = [_r.getMessage() for _r in caplog.records if "Unable to find" in _r.message]
+    assert len(warnings) == 1
+    assert "Unable to find 2 of 4 files" in warnings[0]
+
+
+def test_WildcardIO_standardizedFiles_skips_subdirectory_values(tmp_path, caplog):
+    # Create a file in a subdirectory that also matches the wildcard
+    (tmp_path / "s0_L1.fq.gz").touch()
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "s0_L1.fq.gz").touch()
+
+    with caplog.at_level(logging.WARNING):
+        test_wildcard = WildcardIO.fromStr(str(tmp_path / "{sample}_{lane}.fq.gz"))
+
+    # Confirm fromStr skipped the subdirectory value
+    assert test_wildcard.wildcard_dict["sample"] == ["s0"]
+
+    test_wildcard.standardizedFiles(
+        "{sample}_{lane}.test.fq.gz",
+        workflow_dir=str(tmp_path / "workflow"),
+        copy_method="copy",
+    )
+
+    # Confirm only the file in the wildcard directory was standardized
+    standardized_files = [_f.name for _f in (tmp_path / "workflow").rglob("*.test.fq.gz")]
+    assert standardized_files == ["s0_L1.test.fq.gz"]

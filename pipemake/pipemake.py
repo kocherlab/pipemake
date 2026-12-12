@@ -3,6 +3,7 @@
 import os
 import logging
 import shutil
+from time import strftime
 
 from pipemake import __version__
 from pipemake.logger import startEarlyLogger, startLogger, logArgDict
@@ -47,6 +48,9 @@ def main():
     # Assign the pipeline job directory
     pipeline_args["pipeline_job_dir"] = "pipemake"
 
+    # Create a variable for renaming the previous workflow directory if it exists
+    previous_workflow_dir = None
+
     # Check for a previous workflow directory
     if os.path.exists(pipeline_args["workflow_dir"]):
         # Never delete the directory unless explicitly requested
@@ -64,7 +68,42 @@ def main():
             job_dir=pipeline_args["pipeline_job_dir"],
         )
 
-        shutil.rmtree(pipeline_args["workflow_dir"])
+        # Update the previous workflow directory variable, with a timestamp to avoid overwriting any previous directories
+        previous_workflow_dir = f"{pipeline_args['workflow_dir'].rstrip(os.sep)}_previous.{strftime('%Y%m%d_%H%M%S')}"
+
+        # Rename the previous workflow directory to the new name with a timestamp
+        os.rename(pipeline_args["workflow_dir"], previous_workflow_dir)
+
+    # Build the workflow
+    try:
+        _buildWorkflow(pipeline_args, pipeline_configs)
+    
+    # if it fails, rename the previous workflow directory back to the original name
+    except BaseException:
+        if previous_workflow_dir:
+
+            # Assign the failed log file path
+            failed_log = os.path.join(pipeline_args["workflow_dir"], pipeline_args["pipeline_job_dir"], "pipeline.log")
+            failed_log_copy = f"{pipeline_args['workflow_dir'].rstrip(os.sep)}.failed.{strftime('%Y%m%d_%H%M%S')}.log"
+
+            # If the failed log file exists, copy to the workflow directory with a timestamp to avoid overwriting any previous failed logs
+            if os.path.isfile(failed_log):
+                try:
+                    logging.warning(f"Workflow failed. Copying failed log to: {failed_log_copy}")
+                    shutil.copy(failed_log, failed_log_copy)
+                except OSError:
+                    logging.warning(f"Unable to keep the failed log: {failed_log}")
+
+            shutil.rmtree(pipeline_args["workflow_dir"], ignore_errors=True)
+            os.rename(previous_workflow_dir, pipeline_args["workflow_dir"])
+        raise
+    
+    # If the workflow was built successfully, delete the previous workflow directory
+    else:
+        if previous_workflow_dir:
+            shutil.rmtree(previous_workflow_dir)
+
+def _buildWorkflow(pipeline_args, pipeline_configs):
 
     # Create the pipeline job directory
     if not os.path.exists(
