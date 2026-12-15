@@ -10,7 +10,7 @@ rule annotate_braker3:
         masked_assembly=f"Assembly/{config['species']}_{config['assembly_version']}.fa.masked",
         merged_bam=f"RNAseq/BAM/{config['species']}_{config['assembly_version']}.bam",
         protein_hints="Homology/ProteinHints.fa",
-        augustus_check="Downloads/augustus/.config.chk",
+        augustus_dir="Downloads/augustus/",
     output:
         "Annotations/BRAKER3/braker.gff3",
         "Annotations/BRAKER3/braker.codingseq",
@@ -19,8 +19,9 @@ rule annotate_braker3:
         "logs/BRAKER3/annotate_rnaseq_braker3.log",
     params:
         annotations_dir=subpath(output[0], parent=True),
-        augustus_config=lambda wildcards, input: os.path.abspath(os.path.join(subpath(input.augustus_check, parent=True), "config")),
-    params:
+        augustus_config=lambda wildcards, input: os.path.abspath(
+            os.path.join(input.augustus_dir, "config")
+        ),
     singularity:
         "docker://teambraker/braker3:v3.0.7.6"
     resources:

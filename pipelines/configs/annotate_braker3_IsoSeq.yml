@@ -104,7 +104,10 @@ snakemake:
     - assembly_mask_repeatmodeler
     - annotate_isoseq_braker3
     - process_braker3
-    - download_compleasm
+    - assembly_busco
     - assembly_compleasm
     - annotations_busco
+    - annotations_compleasm
+    - download_compleasm
+    - download_busco
     - download_augustus
