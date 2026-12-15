@@ -65,7 +65,7 @@ def externalPath():
                 parent_dir = os.path.dirname(value)
                 if not os.path.isdir(parent_dir):
                     parser.error(
-                        f"Path {value} does not exist and its parent directory {parent_dir} does not exist"
+                        f"Unable to find directory or parent directory for external path: {value}"
                     )
             setattr(args, self.dest, os.path.abspath(value))
 
@@ -234,7 +234,10 @@ class PipelineParser:
                     mutually_exclusive_args["required"] = False
 
                 # Reassign the pipeline_arg_group based on required status
-                if pipeline_arg_group == "basic" and mutually_exclusive_args["required"]:
+                if (
+                    pipeline_arg_group == "basic"
+                    and mutually_exclusive_args["required"]
+                ):
                     mutually_exclusive_group = "required"
                 elif pipeline_arg_group == "basic":
                     mutually_exclusive_group = "optional"
@@ -281,8 +284,12 @@ class PipelineParser:
 
                 # Warn if an externalPath argument sets options that are overridden
                 if "action" in _arg_args and _arg_args["action"] == "externalPath":
-                    if "default" in _arg_args or ("required" in _arg_args and not _arg_args["required"]):
-                        logging.warning("externalPath overrides default and required options. Please update the config to remove this warning.")
+                    if "default" in _arg_args or (
+                        "required" in _arg_args and not _arg_args["required"]
+                    ):
+                        logging.warning(
+                            "externalPath overrides default and required options. Please update the config to remove this warning."
+                        )
 
                 # Process the arg action, if applicable
                 if "action" in _arg_args:
@@ -513,7 +520,9 @@ class PipelineParser:
                     elif suffix_dict["function"] == "jobRandomString":
                         default_str += jobRandomString()
                     else:
-                        raise Exception(f"Function not supported: {suffix_dict['function']}")
+                        raise Exception(
+                            f"Function not supported: {suffix_dict['function']}"
+                        )
 
         # Assign the default string
         arg_args["default"] = default_str
