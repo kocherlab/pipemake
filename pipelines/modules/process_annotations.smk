@@ -35,7 +35,7 @@ rule add_prefix_ids_gff:
 
 rule add_prefix_ids_gtf:
     input:
-        config["gtf_input"],
+        config["gtf_input"] if "gtf_input" in config else "",
     output:
         f"Processed/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}.gtf",
     log:
