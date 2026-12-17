@@ -18,7 +18,6 @@ parser:
         annotations-gtf:
           help: "Annotations GTF"
           type: str
-          required: True
           action: confirmFile
         busco-database:
           help: "Name of BUSCO database"
