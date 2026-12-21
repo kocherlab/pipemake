@@ -13,6 +13,7 @@ rule all:
 
 ruleorder: link_annotations_compleasm > link_annotations_busco > annotations_compleasm > annotations_busco
 ruleorder: link_annotations_compleasm_longest > link_annotations_busco_longest > annotations_compleasm > annotations_busco
+ruleorder: add_prefix_ids_gtf > convert_prefix_ids_gff_to_gtf
 
 rule add_prefix_ids_gff:
     input:
@@ -32,10 +33,9 @@ rule add_prefix_ids_gff:
     shell:
         "add-prefixed-id --in-file {input} --out-file {output} --format gff  --attr-name {params.attr_name} --prefix {params.prefix} &> {log}"
 
-
 rule add_prefix_ids_gtf:
     input:
-        config["gtf_input"],
+        config["gtf_input"] if "gtf_input" in config else "",
     output:
         f"Processed/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}.gtf",
     log:
@@ -50,6 +50,21 @@ rule add_prefix_ids_gtf:
     threads: 1
     shell:
         "add-prefixed-id --in-file {input} --out-file {output} --format gtf  --attr-name {params.attr_name} --prefix {params.prefix} &> {log}"
+
+rule convert_prefix_ids_gff_to_gtf:
+    input:
+        f"Processed/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}.gff",
+    output:
+        f"Processed/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}.gtf",
+    log:
+        f"logs/gff-to-gtf/{config['species']}_OGS_{config['assembly_version']}.{config['annotation_version']}.log",
+    singularity:
+        "docker://aewebb/gffread:v0.12.7"
+    resources:
+        mem_mb=2000,
+    threads: 1
+    shell:
+        "gffread {input} -T -o {output} &> {log}"
 
 
 rule gff_to_sequences:

@@ -1,4 +1,4 @@
-pipeline: seperate-pop-vcfs
+pipeline: separate-pop-vcfs
 version: 1.0
 parser:
   help: Create separate VCF files for each population in a resequencing VCF file
