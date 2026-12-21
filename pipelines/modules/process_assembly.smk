@@ -57,10 +57,10 @@ rule assembly_stats_bbmap:
     singularity:
         "docker://bryce911/bbtools:40.05"
     resources:
-        mem_mb=32000,
+        mem_mb=16000,
     threads: 1
     shell:
-        "stats.sh in={input} > {output} 2> {log}"
+        "stats.sh -Xmx{params.xmx}m in={input} > {output} 2> {log}"
 
 
 rule gzip_assembly:
