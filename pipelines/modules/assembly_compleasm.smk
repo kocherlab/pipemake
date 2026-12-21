@@ -18,7 +18,7 @@ rule assembly_compleasm:
     singularity:
         "docker://aewebb/compleasm:v0.2.10"
     resources:
-        mem_mb=12000,
-    threads: 12
+        mem_mb=24000,
+    threads: 4
     shell:
         "compleasm run -t{threads} -L {input.compleasm_library} -l {params.busco_db} -a {input.assembly_fasta} -o {params.output_dir} &> {log}"

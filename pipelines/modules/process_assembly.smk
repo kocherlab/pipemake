@@ -10,10 +10,12 @@ rule all:
 
 ruleorder: link_assembly_compleasm > link_assembly_busco > assembly_compleasm > assembly_busco
 
+
 use rule assembly_compleasm as link_assembly_compleasm with:
     input:
         assembly_fasta=config["assembly_fasta"],
         compleasm_library="Downloads/compleasm/",
+
 
 rule copy_assembly_compleasm_summary:
     input:
@@ -26,10 +28,12 @@ rule copy_assembly_compleasm_summary:
 
         shutil.copy(input[0], output[0])
 
+
 use rule assembly_busco as link_assembly_busco with:
     input:
         assembly_fasta=config["assembly_fasta"],
         download_dir=f"Downloads/BUSCO/lineages/{config['busco_database']}",
+
 
 rule copy_assembly_busco_summary:
     input:
@@ -42,6 +46,7 @@ rule copy_assembly_busco_summary:
 
         shutil.copy(input[0], output[0])
 
+
 rule assembly_stats_bbmap:
     input:
         config["assembly_fasta"],
@@ -52,10 +57,11 @@ rule assembly_stats_bbmap:
     singularity:
         "docker://bryce911/bbtools:40.05"
     resources:
-        mem_mb=4000,
+        mem_mb=16000,
     threads: 1
     shell:
         "stats.sh in={input} > {output} 2> {log}"
+
 
 rule gzip_assembly:
     input:
