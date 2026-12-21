@@ -58,6 +58,8 @@ rule assembly_stats_bbmap:
         "docker://bryce911/bbtools:40.05"
     resources:
         mem_mb=16000,
+    params:
+        xmx=lambda wildcards, resources: int(resources.mem_mb * 0.85),
     threads: 1
     shell:
         "stats.sh -Xmx{params.xmx}m in={input} > {output} 2> {log}"
