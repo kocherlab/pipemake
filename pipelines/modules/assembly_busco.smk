@@ -18,8 +18,8 @@ rule assembly_busco:
     singularity:
         "docker://ezlabgva/busco:v6.1.0_cv3"
     resources:
-        mem_mb=24000,
-    threads: 4
+        mem_mb=48000,
+    threads: 8
     shell:
         """
         busco -i {input.assembly_fasta} -o {params.output_dir} -l {params.busco_db} -m genome -c {threads} --download_path {params.download_dir} -f &> {log}
